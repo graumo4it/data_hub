@@ -1,0 +1,315 @@
+{\rtf1\ansi\ansicpg1251\cocoartf2869
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 // schema.prisma\
+\
+generator client \{\
+  provider = "prisma-client-js"\
+\}\
+\
+datasource db \{\
+  provider = "postgresql"\
+  url      = env("DATABASE_URL")\
+\}\
+\
+// -----------------------------------------------------------------------------\
+// ENUMS\
+// -----------------------------------------------------------------------------\
+\
+enum TemporalMode \{\
+  PERIOD     @map("period")\
+  AS_OF_DATE @map("as_of_date")\
+\
+  @@map("temporal_mode")\
+\}\
+\
+enum ImportStatus \{\
+  STARTED @map("started")\
+  SUCCESS @map("success")\
+  FAILED  @map("failed")\
+\
+  @@map("import_status")\
+\}\
+\
+enum SourceType \{\
+  EXCEL_SEED @map("excel_seed")\
+  API_CBR    @map("api_cbr")\
+  API_DOMRF  @map("api_domrf")\
+  API_EMISS  @map("api_emiss")\
+  API_ROSSTAT @map("api_rosstat")\
+\
+  @@map("source_type")\
+\}\
+\
+// -----------------------------------------------------------------------------\
+// CORE DIMENSIONS & DICTIONARIES\
+// -----------------------------------------------------------------------------\
+\
+model IndicatorCategory \{\
+  id         Int                 @id @default(autoincrement())\
+  slug       String              @unique @db.VarChar(255)\
+  name       String              @db.VarChar(255)\
+  parentId   Int?                @map("parent_id")\
+  sortOrder  Int                 @default(0) @map("sort_order")\
+\
+  parent     IndicatorCategory?  @relation("CategoryToCategory", fields: [parentId], references: [id], onDelete: SetNull)\
+  children   IndicatorCategory[] @relation("CategoryToCategory")\
+  indicators Indicator[]\
+\
+  @@map("indicator_categories")\
+\}\
+\
+model Source \{\
+  id          Int      @id @default(autoincrement())\
+  slug        String   @unique @db.VarChar(255)\
+  name        String   @db.VarChar(255)\
+  websiteUrl  String?  @map("website_url") @db.VarChar(255)\
+\
+  indicators  Indicator[]\
+  series      Series[]\
+  releases    SourceRelease[]\
+\
+  @@map("sources")\
+\}\
+\
+model Unit \{\
+  id     Int      @id @default(autoincrement())\
+  code   String   @unique @db.VarChar(50)\
+  name   String   @db.VarChar(255)\
+\
+  series Series[]\
+\
+  @@map("units")\
+\}\
+\
+model Frequency \{\
+  id     Int      @id @default(autoincrement())\
+  code   String   @unique @db.VarChar(50) // e.g., 'monthly', 'yearly'\
+  name   String   @db.VarChar(255)\
+\
+  series Series[]\
+\
+  @@map("frequencies")\
+\}\
+\
+model Geography \{\
+  id     Int      @id @default(autoincrement())\
+  code   String   @unique @db.VarChar(50)\
+  name   String   @db.VarChar(255)\
+  type   String   @db.VarChar(50) // e.g., 'country', 'region', 'city'\
+\
+  series Series[]\
+\
+  @@map("geographies")\
+\}\
+\
+// -----------------------------------------------------------------------------\
+// MAIN BUSINESS ENTITIES\
+// -----------------------------------------------------------------------------\
+\
+model Indicator \{\
+  id              Int               @id @default(autoincrement())\
+  slug            String            @unique @db.VarChar(255)\
+  name            String            @db.VarChar(255)\
+  categoryId      Int               @map("category_id")\
+  sourceId        Int?              @map("source_id")\
+  \
+  // \uc0\u1050 \u1083 \u1102 \u1095 \u1077 \u1074 \u1086 \u1077  \u1087 \u1088 \u1072 \u1074 \u1080 \u1083 \u1086  \u1076 \u1086 \u1084 \u1077 \u1085 \u1072 : \u1088 \u1072 \u1079 \u1076 \u1077 \u1083 \u1077 \u1085 \u1080 \u1077  period vs as-of-date\
+  temporalMode    TemporalMode      @map("temporal_mode")\
+  \
+  description     String?           @db.Text\
+  isPublished     Boolean           @default(true) @map("is_published")\
+\
+  category        IndicatorCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)\
+  source          Source?           @relation(fields: [sourceId], references: [id], onDelete: SetNull)\
+  \
+  series          Series[]\
+  tags            IndicatorTag[]\
+  pages           IndicatorPage[]\
+  methodologies   MethodologyNote[]\
+  commentaries    CommentaryBlock[]\
+  \
+  sourceRelated   RelatedIndicator[] @relation("SourceIndicator")\
+  targetRelated   RelatedIndicator[] @relation("TargetIndicator")\
+\
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz\
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz\
+\
+  @@map("indicators")\
+\}\
+\
+model Series \{\
+  id            Int       @id @default(autoincrement())\
+  indicatorId   Int       @map("indicator_id")\
+  frequencyId   Int       @map("frequency_id")\
+  geographyId   Int?      @map("geography_id")\
+  sourceId      Int       @map("source_id")\
+  unitId        Int       @map("unit_id")\
+  isActive      Boolean   @default(true) @map("is_active")\
+\
+  indicator     Indicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)\
+  frequency     Frequency @relation(fields: [frequencyId], references: [id], onDelete: Restrict)\
+  geography     Geography? @relation(fields: [geographyId], references: [id], onDelete: Restrict)\
+  source        Source    @relation(fields: [sourceId], references: [id], onDelete: Restrict)\
+  unit          Unit      @relation(fields: [unitId], references: [id], onDelete: Restrict)\
+  \
+  points        SeriesPoint[]\
+\
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz\
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz\
+\
+  // \uc0\u1043 \u1072 \u1088 \u1072 \u1085 \u1090 \u1080 \u1103  \u1086 \u1090 \u1089 \u1091 \u1090 \u1089 \u1090 \u1074 \u1080 \u1103  \u1076 \u1091 \u1073 \u1083 \u1080 \u1088 \u1091 \u1102 \u1097 \u1080 \u1093 \u1089 \u1103  \u1074 \u1088 \u1077 \u1084 \u1077 \u1085 \u1085 \u1099 \u1093  \u1088 \u1103 \u1076 \u1086 \u1074 \
+  @@unique([indicatorId, frequencyId, geographyId])\
+  @@map("series")\
+\}\
+\
+model SeriesPoint \{\
+  id              BigInt    @id @default(autoincrement())\
+  seriesId        Int       @map("series_id")\
+  \
+  // \uc0\u1059 \u1085 \u1080 \u1074 \u1077 \u1088 \u1089 \u1072 \u1083 \u1100 \u1085 \u1072 \u1103  \u1076 \u1072 \u1090 \u1072  \u1085 \u1072 \u1073 \u1083 \u1102 \u1076 \u1077 \u1085 \u1080 \u1103  \u1076 \u1083 \u1103  \u1089 \u1086 \u1088 \u1090 \u1080 \u1088 \u1086 \u1074 \u1082 \u1080  \u1080  \u1087 \u1077 \u1088 \u1074 \u1080 \u1095 \u1085 \u1086 \u1075 \u1086  \u1082 \u1083 \u1102 \u1095 \u1072 \
+  observationDate DateTime  @map("observation_date") @db.Date\
+  \
+  // \uc0\u1047 \u1072 \u1087 \u1086 \u1083 \u1085 \u1103 \u1102 \u1090 \u1089 \u1103  \u1058 \u1054 \u1051 \u1068 \u1050 \u1054  \u1077 \u1089 \u1083 \u1080  indicator.temporalMode == PERIOD\
+  periodStart     DateTime? @map("period_start") @db.Date\
+  periodEnd       DateTime? @map("period_end") @db.Date\
+  \
+  // \uc0\u1047 \u1072 \u1087 \u1086 \u1083 \u1085 \u1103 \u1077 \u1090 \u1089 \u1103  \u1058 \u1054 \u1051 \u1068 \u1050 \u1054  \u1077 \u1089 \u1083 \u1080  indicator.temporalMode == AS_OF_DATE\
+  asOfDate        DateTime? @map("as_of_date") @db.Date\
+  \
+  // \uc0\u1058 \u1086 \u1083 \u1100 \u1082 \u1086  \u1072 \u1073 \u1089 \u1086 \u1083 \u1102 \u1090 \u1085 \u1086 \u1077  \u1079 \u1085 \u1072 \u1095 \u1077 \u1085 \u1080 \u1077 ! \u1044 \u1080 \u1085 \u1072 \u1084 \u1080 \u1082 \u1072  \u1080 \u1089 \u1082 \u1083 \u1102 \u1095 \u1077 \u1085 \u1072 .\
+  valueNumeric    Decimal?  @map("value_numeric") @db.Decimal(24, 6)\
+  \
+  isRevised       Boolean   @default(false) @map("is_revised")\
+  importRunId     Int       @map("import_run_id")\
+\
+  series          Series    @relation(fields: [seriesId], references: [id], onDelete: Cascade)\
+  importRun       ImportRun @relation(fields: [importRunId], references: [id], onDelete: Restrict)\
+\
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz\
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz\
+\
+  // \uc0\u1043 \u1072 \u1088 \u1072 \u1085 \u1090 \u1080 \u1088 \u1091 \u1077 \u1084  \u1086 \u1076 \u1085 \u1091  \u1091 \u1085 \u1080 \u1082 \u1072 \u1083 \u1100 \u1085 \u1091 \u1102  \u1090 \u1086 \u1095 \u1082 \u1091  (\u1092 \u1072 \u1082 \u1090 ) \u1085 \u1072  \u1082 \u1086 \u1085 \u1082 \u1088 \u1077 \u1090 \u1085 \u1091 \u1102  \u1076 \u1072 \u1090 \u1091  \u1076 \u1083 \u1103  \u1086 \u1076 \u1085 \u1086 \u1075 \u1086  \u1088 \u1103 \u1076 \u1072 \
+  @@unique([seriesId, observationDate])\
+  // \uc0\u1048 \u1085 \u1076 \u1077 \u1082 \u1089  \u1076 \u1083 \u1103  \u1073 \u1099 \u1089 \u1090 \u1088 \u1086 \u1075 \u1086  \u1087 \u1086 \u1083 \u1091 \u1095 \u1077 \u1085 \u1080 \u1103  \u1087 \u1086 \u1089 \u1083 \u1077 \u1076 \u1085 \u1080 \u1093  \u1079 \u1085 \u1072 \u1095 \u1077 \u1085 \u1080 \u1081  KPI\
+  @@index([seriesId, observationDate(sort: Desc)])\
+  @@map("series_points")\
+\}\
+\
+// -----------------------------------------------------------------------------\
+// EDITORIAL & METADATA\
+// -----------------------------------------------------------------------------\
+\
+model Tag \{\
+  id         Int            @id @default(autoincrement())\
+  slug       String         @unique @db.VarChar(255)\
+  name       String         @db.VarChar(255)\
+\
+  indicators IndicatorTag[]\
+\
+  @@map("tags")\
+\}\
+\
+model IndicatorTag \{\
+  indicatorId Int       @map("indicator_id")\
+  tagId       Int       @map("tag_id")\
+\
+  indicator   Indicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)\
+  tag         Tag       @relation(fields: [tagId], references: [id], onDelete: Cascade)\
+\
+  @@id([indicatorId, tagId])\
+  @@map("indicator_tag_map")\
+\}\
+\
+model RelatedIndicator \{\
+  sourceIndicatorId Int @map("source_indicator_id")\
+  targetIndicatorId Int @map("target_indicator_id")\
+  sortOrder         Int @default(0) @map("sort_order")\
+\
+  sourceIndicator   Indicator @relation("SourceIndicator", fields: [sourceIndicatorId], references: [id], onDelete: Cascade)\
+  targetIndicator   Indicator @relation("TargetIndicator", fields: [targetIndicatorId], references: [id], onDelete: Cascade)\
+\
+  @@id([sourceIndicatorId, targetIndicatorId])\
+  @@map("related_indicators")\
+\}\
+\
+model MethodologyNote \{\
+  id           Int       @id @default(autoincrement())\
+  indicatorId  Int       @map("indicator_id")\
+  contentHtml  String    @map("content_html") @db.Text\
+  publishedAt  DateTime? @map("published_at") @db.Timestamptz\
+\
+  indicator    Indicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)\
+\
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz\
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz\
+\
+  @@map("methodology_notes")\
+\}\
+\
+model IndicatorPage \{\
+  id           Int       @id @default(autoincrement())\
+  indicatorId  Int       @unique @map("indicator_id")\
+  contentHtml  String?   @map("content_html") @db.Text\
+  seoTitle     String?   @map("seo_title") @db.VarChar(255)\
+  seoMetaDesc  String?   @map("seo_meta_desc") @db.Text\
+\
+  indicator    Indicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)\
+\
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz\
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz\
+\
+  @@map("indicator_pages")\
+\}\
+\
+model CommentaryBlock \{\
+  id           Int       @id @default(autoincrement())\
+  indicatorId  Int       @map("indicator_id")\
+  contentHtml  String    @map("content_html") @db.Text\
+  authorId     Int?      @map("author_id") // \uc0\u1045 \u1089 \u1083 \u1080  \u1073 \u1091 \u1076 \u1077 \u1090  \u1090 \u1072 \u1073 \u1083 \u1080 \u1094 \u1072  Users\
+  publishedAt  DateTime? @map("published_at") @db.Timestamptz\
+\
+  indicator    Indicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)\
+\
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz\
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz\
+\
+  @@map("commentary_blocks")\
+\}\
+\
+// -----------------------------------------------------------------------------\
+// OPERATIONAL & AUDIT\
+// -----------------------------------------------------------------------------\
+\
+model ImportRun \{\
+  id              Int          @id @default(autoincrement())\
+  status          ImportStatus\
+  sourceType      SourceType   @map("source_type")\
+  recordsInserted Int          @default(0) @map("records_inserted")\
+  recordsUpdated  Int          @default(0) @map("records_updated")\
+  startedAt       DateTime     @default(now()) @map("started_at") @db.Timestamptz\
+  completedAt     DateTime?    @map("completed_at") @db.Timestamptz\
+  errorMessage    String?      @map("error_message") @db.Text\
+\
+  points          SeriesPoint[]\
+  releases        SourceRelease[]\
+\
+  @@map("import_runs")\
+\}\
+\
+model SourceRelease \{\
+  id           Int       @id @default(autoincrement())\
+  sourceId     Int       @map("source_id")\
+  importRunId  Int       @map("import_run_id")\
+  releaseName  String    @map("release_name") @db.VarChar(255) // e.g. '\uc0\u1054 \u1082 \u1090 \u1103 \u1073 \u1088 \u1100  2025'\
+  releaseDate  DateTime  @map("release_date") @db.Date\
+\
+  source       Source    @relation(fields: [sourceId], references: [id], onDelete: Restrict)\
+  importRun    ImportRun @relation(fields: [importRunId], references: [id], onDelete: Restrict)\
+\
+  @@map("source_releases")\
+\}}
